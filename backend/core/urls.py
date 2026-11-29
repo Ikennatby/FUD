@@ -1,9 +1,11 @@
 from django.urls import path
+from rest_framework_simplejwt.views import TokenRefreshView
 
 from . import account, earnings, extra, recovery, views
 
 urlpatterns = [
     path("login/", views.LoginView.as_view()),
+    path("token/refresh/", TokenRefreshView.as_view()),
     path("register/", views.register),
     path("campuses/", views.campuses),
     path("stalls/", views.stalls),
@@ -25,6 +27,7 @@ urlpatterns = [
     path("checkouts/<int:pk>/pay/", extra.pay),
     path("checkouts/<int:pk>/check/", extra.check),
     path("paystack/webhook/", extra.webhook),
+    path("pay/done/", extra.pay_done),
     # profile
     path("password/forgot/", recovery.forgot_password),
     path("password/reset/", recovery.reset_password),

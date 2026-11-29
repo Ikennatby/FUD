@@ -4,6 +4,7 @@ from django.conf import settings
 from django.core.cache import cache
 from django.db import transaction
 from django.db.models import ProtectedError
+from django.http import HttpResponse
 from django.shortcuts import get_object_or_404
 from django.utils import timezone
 from rest_framework import permissions
@@ -116,7 +117,23 @@ def mark_paid(c):
                "/stall", email=True)
 
 
-def start_payment(c, user):
+def mobile_callback(request):
+    """The phone app asks to come back to a plain page on this server after paying (the app then confirms the payment itself)."""
+    if request.data.get("mobile"):
+        return request.build_absolute_uri("/api/pay/done/")
+    return None
+
+
+def pay_done(request):
+    """Where Paystack sends someone who paid from the phone app. Paid orders are confirmed by the app and by the webhook."""
+    return HttpResponse(
+        '<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">'
+        '<title>FÜD</title></head><body style="font-family:system-ui,sans-serif;text-align:center;padding:3rem 1.5rem;color:#14231a">'
+        '<h1 style="color:#14532d">Done</h1><p>You can close this window and go back to the FÜD app.</p></body></html>'
+    )
+
+
+def start_payment(c, user, callback=None):
     """Get a Paystack checkout link. Each attempt uses a fresh reference because Paystack won't reuse one."""
     c.reference = uuid.uuid4().hex
     c.save(update_fields=["reference"])
@@ -125,7 +142,7 @@ def start_payment(c, user):
         "email": user.email or f"user{user.id}@fud-orders.com",
         "amount": kobo(c),
         "reference": c.reference,
-        "callback_url": f"{settings.FRONTEND_URL}/pay/verify",
+        "callback_url": callback or f"{settings.FRONTEND_URL}/pay/verify",
         "metadata": {"checkout_id": c.id},
     }
     if len(parts) == 1:  # one stall: the money goes straight to its subaccount
@@ -245,7 +262,7 @@ def checkout(request):
         mark_paid(c)
         return Response({"checkout": checkout_json(c), "test_mode": True}, status=201)
     try:
-        url = start_payment(c, u)
+        url = start_payment(c, u, mobile_callback(request))
     except ValueError as e:
         c.delete()
         return err(str(e), 502)
@@ -261,7 +278,7 @@ def pay(request, pk):
     if any(not o.stall.paystack_subaccount for o in c.orders.select_related("stall")):
         return err("One of these stalls hasn't added a bank account yet, so it can't take orders.")
     try:
-        url = start_payment(c, request.user)
+        url = start_payment(c, request.user, mobile_callback(request))
     except ValueError as e:
         return err(str(e), 502)
     return Response({"authorization_url": url})
